@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  --color-primary: #3b82f6;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.themed-primary {
+  background-color: var(--color-primary);
+}
+.themed-primary:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+.themed-primary:disabled {
+  opacity: 0.5;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
