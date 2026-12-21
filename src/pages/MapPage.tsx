@@ -8,6 +8,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { usePins } from '../hooks/usePins';
 import { useGroups } from '../hooks/useGroups';
 import { useAuth } from '../hooks/useAuth';
+import { regenerateInviteCode } from '../lib/firestore';
 import type { Pin } from '../types';
 
 export function MapPage() {
@@ -22,6 +23,22 @@ export function MapPage() {
 
   const [pendingCoords, setPendingCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [selectedPin, setSelectedPin] = useState<Pin | null>(null);
+  const [regenerating, setRegenerating] = useState(false);
+
+  // 招待コードが広まりすぎたときに作り直す（作成者のみ）。古いコードでは参加できなくなる
+  const handleRegenerateCode = async () => {
+    if (!currentGroup) return;
+    if (!confirm('招待コードを作り直しますか？今のコードでは参加できなくなります。')) return;
+    setRegenerating(true);
+    try {
+      await regenerateInviteCode(currentGroup);
+      await refreshGroups();
+    } catch {
+      alert('招待コードを作り直せませんでした。もう一度お試しください。');
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   const handleMapClick = useCallback((lat: number, lng: number) => {
     if (selectedPin) {
@@ -94,8 +111,19 @@ export function MapPage() {
       {/* グループ招待コード表示 */}
       {currentGroup && (
         <div className="absolute right-14 top-4 z-10">
-          <div className="rounded-full bg-white px-3 py-2 text-xs font-mono font-bold text-gray-600 shadow-md">
+          <div className="flex items-center gap-2 rounded-full bg-white px-3 py-2 text-xs font-mono font-bold text-gray-600 shadow-md">
             招待コード: {currentGroup.inviteCode}
+            {currentGroup.createdBy === uid && (
+              <button
+                type="button"
+                onClick={handleRegenerateCode}
+                disabled={regenerating}
+                className="btn-press font-sans font-medium text-gray-400 underline hover:text-gray-600 disabled:opacity-50"
+                title="招待コードを作り直す（今のコードは使えなくなります）"
+              >
+                {regenerating ? '更新中...' : '作り直す'}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -103,7 +131,7 @@ export function MapPage() {
       {/* グループ選択に戻るボタン */}
       <button
         onClick={() => navigate('/')}
-        className="absolute bottom-4 right-4 z-10 rounded-full bg-white p-3 shadow-md hover:shadow-lg text-gray-600"
+        className="btn-press btn-icon btn-lift absolute bottom-4 right-4 z-10 rounded-full bg-white p-3 shadow-md hover:shadow-lg text-gray-600"
         aria-label="グループ選択に戻る"
         title="グループ選択に戻る"
       >

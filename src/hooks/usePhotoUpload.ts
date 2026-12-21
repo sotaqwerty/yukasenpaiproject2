@@ -20,7 +20,8 @@ export function usePhotoUpload(groupId: string, pinId: string, uid: string) {
     try {
       for (const file of Array.from(files)) {
         const resized = await resizeImage(file);
-        const photoId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        // 写真の URL は知っていれば誰でも開けるため、推測できない乱数（UUID）を ID にする
+        const photoId = crypto.randomUUID();
         const path = await uploadPhoto(groupId, pinId, photoId, resized);
         const photo: Photo = {
           path,

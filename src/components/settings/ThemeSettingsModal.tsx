@@ -41,7 +41,7 @@ export function ThemeSettingsModal({ open, onClose, theme, onSave }: Props) {
                 key={preset}
                 type="button"
                 onClick={() => setColor(preset)}
-                className={`h-9 w-9 rounded-full border-2 ${color === preset ? 'border-gray-900' : 'border-transparent'}`}
+                className={`btn-press btn-icon h-9 w-9 rounded-full border-2 ${color === preset ? 'border-gray-900' : 'border-transparent'}`}
                 style={{ backgroundColor: preset }}
                 aria-label={preset}
               />
@@ -60,7 +60,7 @@ export function ThemeSettingsModal({ open, onClose, theme, onSave }: Props) {
           <p className="mb-2 text-xs text-gray-500">プレビュー</p>
           <button
             type="button"
-            className="rounded-lg px-4 py-2 text-sm font-medium text-white"
+            className="btn-press rounded-lg px-4 py-2 text-sm font-medium text-white"
             style={{ backgroundColor: color }}
           >
             ボタンの見た目
@@ -72,7 +72,7 @@ export function ThemeSettingsModal({ open, onClose, theme, onSave }: Props) {
             キャンセル
           </Button>
           <Button className="flex-1" onClick={handleSave} disabled={saving}>
-            {saving ? '保存中...' : '全員に反映して保存'}
+            {saving ? '保存中...' : '保存（自分の画面だけ）'}
           </Button>
         </div>
       </div>

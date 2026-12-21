@@ -26,7 +26,7 @@ export function Modal({ open, onClose, title, children }: Props) {
           <h2 className="text-lg font-bold text-gray-900">{title}</h2>
           <button
             onClick={onClose}
-            className="rounded-full p-1 text-gray-500 hover:bg-gray-100"
+            className="btn-press btn-icon rounded-full p-1 text-gray-500 hover:bg-gray-100"
             aria-label="閉じる"
           >
             <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">

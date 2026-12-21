@@ -41,7 +41,7 @@ export function GroupSelect() {
         <div className="flex items-center gap-1">
           <button
             onClick={() => setShowThemeSettings(true)}
-            className="rounded-full p-2 text-gray-500 hover:bg-gray-100"
+            className="btn-press btn-icon rounded-full p-2 text-gray-500 hover:bg-gray-100"
             aria-label="デザイン設定"
             title="デザイン設定"
           >
@@ -51,7 +51,7 @@ export function GroupSelect() {
           </button>
           <button
             onClick={signOut}
-            className="rounded-full p-2 text-gray-500 hover:bg-gray-100"
+            className="btn-press btn-icon rounded-full p-2 text-gray-500 hover:bg-gray-100"
             aria-label="ログアウト"
             title="ログアウト"
           >
@@ -85,7 +85,7 @@ export function GroupSelect() {
             <button
               key={group.id}
               onClick={() => handleSelect(group)}
-              className="flex w-full items-center justify-between rounded-xl bg-white px-4 py-4 shadow-sm hover:shadow-md transition-shadow text-left"
+              className="flex w-full items-center justify-between rounded-xl bg-white px-4 py-4 shadow-sm hover:shadow-md btn-press btn-lift text-left"
             >
               <div>
                 <p className="font-semibold text-gray-900">{group.name}</p>

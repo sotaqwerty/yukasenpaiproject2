@@ -10,6 +10,7 @@ import {
   arrayUnion,
   serverTimestamp,
   Timestamp,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import type { Group, Pin, Photo, User } from '../types';
@@ -34,32 +35,23 @@ export async function upsertUser(uid: string, data: Partial<Omit<User, 'uid'>>):
 // ---- Groups ----
 
 export async function createGroup(name: string, uid: string): Promise<Group> {
-  // 招待コードが既存のものと衝突した場合はルールで拒否されるため，数回まで作り直す
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const inviteCode = generateInviteCode();
-    try {
-      const groupRef = await addDoc(collection(db, 'groups'), {
-        name,
-        inviteCode,
-        memberIds: [uid],
-        createdBy: uid,
-        createdAt: serverTimestamp(),
-      });
+  const inviteCode = generateInviteCode();
+  const groupRef = await addDoc(collection(db, 'groups'), {
+    name,
+    inviteCode,
+    memberIds: [uid],
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+  });
 
-      // inviteCodes コレクションにエントリを作成（コードを知っている人だけが 1 件ずつ読める）
-      await setDoc(doc(db, 'inviteCodes', inviteCode), { groupId: groupRef.id });
+  // inviteCodes コレクションに公開エントリを作成
+  await setDoc(doc(db, 'inviteCodes', inviteCode), { groupId: groupRef.id });
 
-      // ユーザーの groupIds に追加
-      await updateDoc(doc(db, 'users', uid), { groupIds: arrayUnion(groupRef.id) });
+  // ユーザーの groupIds に追加
+  await updateDoc(doc(db, 'users', uid), { groupIds: arrayUnion(groupRef.id) });
 
-      const snap = await getDoc(groupRef);
-      return { id: snap.id, ...snap.data() } as Group;
-    } catch (err) {
-      lastError = err;
-    }
-  }
-  throw lastError;
+  const snap = await getDoc(groupRef);
+  return { id: snap.id, ...snap.data() } as Group;
 }
 
 export async function joinGroupByCode(code: string, uid: string): Promise<Group> {
@@ -70,20 +62,14 @@ export async function joinGroupByCode(code: string, uid: string): Promise<Group>
   const { groupId } = codeSnap.data() as { groupId: string };
   const groupRef = doc(db, 'groups', groupId);
 
-  // すでにメンバーなら読めるので，そのまま返す（メンバー以外は読めない）
-  try {
-    const existing = await getDoc(groupRef);
-    if (existing.exists()) return { id: existing.id, ...existing.data() } as Group;
-  } catch {
-    // メンバーでないため読めない：下で参加処理を行う
-  }
-
-  // 参加：自分の uid を追加し，招待コードを知っていることを joinCode で示す
-  try {
-    await updateDoc(groupRef, { memberIds: arrayUnion(uid), joinCode: normalized });
-  } catch {
-    throw new Error('グループに参加できませんでした');
-  }
+  // メンバー以外はグループを読めないため、先に自分を追加してから読む（既にメンバーなら変化なし）。
+  // ルールが招待コードを確かめられるよう、入力したコードを joins/{uid} に同じバッチで書く
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'groups', groupId, 'joins', uid), { code: normalized });
+  batch.update(groupRef, { memberIds: arrayUnion(uid) });
+  await batch.commit().catch(() => {
+    throw new Error('グループに参加できませんでした（招待コードが変更された可能性があります）');
+  });
   await updateDoc(doc(db, 'users', uid), { groupIds: arrayUnion(groupId) });
 
   const updated = await getDoc(groupRef);
@@ -174,14 +160,23 @@ export async function removePhotoFromPin(
   await updateDoc(pinRef, { photos, updatedBy: uid, updatedAt: serverTimestamp() });
 }
 
+/**
+ * 招待コードを新しくする（グループ作成者のみ）。古いコードはその時点で使えなくなる。
+ * グループの更新・新コードの登録・古いコードの削除を 1 つのバッチで行う。
+ */
+export async function regenerateInviteCode(group: Group): Promise<string> {
+  const next = generateInviteCode();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'groups', group.id), { inviteCode: next });
+  batch.set(doc(db, 'inviteCodes', next), { groupId: group.id });
+  batch.delete(doc(db, 'inviteCodes', group.inviteCode));
+  await batch.commit();
+  return next;
+}
+
+/** 8 文字の招待コード。紛らわしい 0/O/1/I を除いた 32 文字から暗号学的乱数で選ぶ（偏りなし） */
 function generateInviteCode(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  // 予測されにくいよう暗号論的乱数を使う（256 は 36 で割り切れないため偏りの出る値は捨てる）
-  const result: string[] = [];
-  const buf = new Uint8Array(1);
-  while (result.length < 6) {
-    crypto.getRandomValues(buf);
-    if (buf[0] < 252) result.push(chars[buf[0] % chars.length]);
-  }
-  return result.join('');
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (b) => chars[b & 31]).join('');
 }

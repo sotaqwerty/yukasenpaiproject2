@@ -7,95 +7,93 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function groupData(groupId) {
-      return get(/databases/$(database)/documents/groups/$(groupId)).data;
-    }
-
     function isMember(groupId) {
-      return isSignedIn() && request.auth.uid in groupData(groupId).memberIds;
+      return isSignedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberIds;
     }
 
-    function isValidGroupName(name) {
-      return name is string && name.size() > 0 && name.size() <= 50;
+    // この書き込み（バッチ全体）が終わった後のグループ
+    function groupAfter(groupId) {
+      return getAfter(/databases/$(database)/documents/groups/$(groupId)).data;
     }
 
     // ---- users ----
+    // 自分のドキュメントだけ読み書きできる（他人の表示名・所属グループは見せない）
+    // テーマ色（primaryColor）は自分の画面にだけ効く。書けるのは #rrggbb 形式のみ
     match /users/{uid} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() && request.auth.uid == uid &&
-        request.resource.data.keys().hasOnly(['displayName', 'photoURL', 'groupIds', 'createdAt']);
-      allow update: if isSignedIn() && request.auth.uid == uid &&
-        request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['displayName', 'photoURL', 'groupIds']);
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create, update: if isSignedIn() && request.auth.uid == uid &&
+        (!('primaryColor' in request.resource.data) ||
+          (request.resource.data.primaryColor is string &&
+           request.resource.data.primaryColor.matches('^#[0-9a-fA-F]{6}$')));
       allow delete: if false;
     }
 
     // ---- settings ----
-    // アプリ全体の見た目設定。値は #RRGGBB 形式のメインカラーだけに限定する。
+    // 以前のアプリ全体のテーマ設定。各ユーザーの users/{uid}.primaryColor に移したため使わない
     match /settings/{settingId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && settingId == 'appearance' &&
-        request.resource.data.keys().hasOnly(['primaryColor']) &&
-        request.resource.data.primaryColor is string &&
-        request.resource.data.primaryColor.matches('^#[0-9a-fA-F]{6}$');
+      allow read, write: if false;
     }
 
     // ---- inviteCodes ----
-    // コードを知っている人だけが 1 件ずつ読める（一覧取得は不可）。
-    // 作成できるのは，そのグループの作成者が，グループに保存したのと同じコードで作る場合だけ。
+    // コードを知っている人だけが 1 件ずつ引ける（get のみ。一覧取得 list は禁止）
     match /inviteCodes/{code} {
       allow get: if isSignedIn();
       allow list: if false;
+      // 作成できるのは、自分が作ったグループに（書き込み後の時点で）設定されているコードだけ
       allow create: if isSignedIn() &&
         request.resource.data.keys().hasOnly(['groupId']) &&
-        groupData(request.resource.data.groupId).createdBy == request.auth.uid &&
-        groupData(request.resource.data.groupId).inviteCode == code;
-      allow update, delete: if false;
+        groupAfter(request.resource.data.groupId).createdBy == request.auth.uid &&
+        groupAfter(request.resource.data.groupId).inviteCode == code;
+      // コードを作り直したとき、グループの作成者だけが使わなくなった古いコードを消せる
+      allow delete: if isSignedIn() &&
+        groupAfter(resource.data.groupId).createdBy == request.auth.uid &&
+        groupAfter(resource.data.groupId).inviteCode != code;
+      allow update: if false;
     }
 
     // ---- groups ----
     match /groups/{groupId} {
-      // グループ情報（名前・招待コード・メンバー）はメンバーだけが読める
+      // メンバーだけが読める。参加前のユーザーは招待コードから groupId を知り、
+      // 先に自分を memberIds に追加してから読む（joinGroupByCode）
       allow read: if isSignedIn() && request.auth.uid in resource.data.memberIds;
-
       allow create: if isSignedIn() &&
-        request.resource.data.keys().hasOnly(['name', 'inviteCode', 'memberIds', 'createdBy', 'createdAt']) &&
-        isValidGroupName(request.resource.data.name) &&
         request.resource.data.memberIds == [request.auth.uid] &&
         request.resource.data.createdBy == request.auth.uid &&
-        request.resource.data.createdAt == request.time &&
-        request.resource.data.inviteCode is string &&
-        request.resource.data.inviteCode.matches('^[A-Z0-9]{6}$') &&
-        !exists(/databases/$(database)/documents/inviteCodes/$(request.resource.data.inviteCode));
-
-      // 参加：招待コードを知っている人が，既存メンバーを残したまま自分 1 人だけを追加する
-      allow update: if isSignedIn() &&
-        !(request.auth.uid in resource.data.memberIds) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'joinCode']) &&
-        request.resource.data.memberIds == resource.data.memberIds.concat([request.auth.uid]) &&
-        request.resource.data.joinCode == resource.data.inviteCode;
-
-      // メンバー：グループ名の変更だけ（メンバー構成・作成者・招待コードは変更不可）
-      allow update: if isSignedIn() &&
-        request.auth.uid in resource.data.memberIds &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) &&
-        isValidGroupName(request.resource.data.name);
-
+        request.resource.data.inviteCode is string;
+      allow update: if isSignedIn() && (
+        // 参加：memberIds に自分の uid を追加することだけを許可（既存メンバーの削除や名前の書き換えは不可）。
+        // groupId を知っているだけでは参加できないよう、同じバッチで joins/{自分の uid} に
+        // 今の招待コードを書いていることを確かめる
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds']) &&
+          request.resource.data.memberIds.toSet() ==
+            resource.data.memberIds.toSet().union([request.auth.uid].toSet()) &&
+          request.resource.data.memberIds.size() == request.resource.data.memberIds.toSet().size() &&
+          getAfter(/databases/$(database)/documents/groups/$(groupId)/joins/$(request.auth.uid)).data.code ==
+            resource.data.inviteCode) ||
+        // 招待コードの作り直し：グループの作成者だけ。古いコードはこの時点で使えなくなる
+        (resource.data.createdBy == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteCode']) &&
+          request.resource.data.inviteCode is string &&
+          request.resource.data.inviteCode.matches('^[A-Z0-9]{8}$'))
+      );
       allow delete: if false;
+
+      // ---- joins ----
+      // 参加時に入力した招待コードの控え。本人だけが書けて、誰も読めない
+      match /joins/{uid} {
+        allow create, update: if isSignedIn() && request.auth.uid == uid &&
+          request.resource.data.keys().hasOnly(['code']) &&
+          request.resource.data.code is string &&
+          request.resource.data.code.size() <= 16;
+        allow read, delete: if false;
+      }
 
       // ---- pins ----
       match /pins/{pinId} {
-        allow read, delete: if isMember(groupId);
+        allow read, update, delete: if isMember(groupId);
         allow create: if isMember(groupId) &&
-          request.resource.data.keys().hasOnly([
-            'lat', 'lng', 'title', 'memo', 'visitedDate', 'photos',
-            'createdBy', 'createdAt', 'updatedBy', 'updatedAt']) &&
-          request.resource.data.createdBy == request.auth.uid &&
-          request.resource.data.updatedBy == request.auth.uid;
-        allow update: if isMember(groupId) &&
-          request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['title', 'memo', 'visitedDate', 'photos', 'updatedBy', 'updatedAt']) &&
-          request.resource.data.updatedBy == request.auth.uid;
+          request.resource.data.createdBy == request.auth.uid;
       }
     }
   }
