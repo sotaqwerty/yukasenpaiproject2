@@ -61,7 +61,7 @@ export function PhotoGallery({ photos, groupId, pinId, uid, onChanged }: Props) 
             )}
             <button
               onClick={() => handleDelete(photo)}
-              className="absolute right-1 top-1 hidden rounded-full bg-black/60 p-0.5 text-white group-hover:flex"
+              className="btn-press btn-icon absolute right-1 top-1 hidden rounded-full bg-black/60 p-0.5 text-white group-hover:flex"
               aria-label="削除"
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
@@ -79,7 +79,7 @@ export function PhotoGallery({ photos, groupId, pinId, uid, onChanged }: Props) 
         >
           <img src={lightbox} alt="" className="max-h-screen max-w-screen object-contain p-4" />
           <button
-            className="absolute right-4 top-4 rounded-full bg-white/20 p-2 text-white"
+            className="btn-press btn-icon absolute right-4 top-4 rounded-full bg-white/20 p-2 text-white hover:bg-white/30"
             onClick={() => setLightbox(null)}
             aria-label="閉じる"
           >

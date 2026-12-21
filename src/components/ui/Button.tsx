@@ -1,8 +1,16 @@
-import type { ButtonHTMLAttributes } from 'react';
+import { useState } from 'react';
+import type { ButtonHTMLAttributes, PointerEvent } from 'react';
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
+}
+
+interface Ripple {
+  id: number;
+  x: number;
+  y: number;
+  size: number;
 }
 
 const variants = {
@@ -18,13 +26,45 @@ const sizes = {
   lg: 'px-6 py-3 text-base',
 };
 
-export function Button({ variant = 'primary', size = 'md', className = '', children, ...props }: Props) {
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function Button({ variant = 'primary', size = 'md', className = '', children, onPointerDown, ...props }: Props) {
+  const [ripples, setRipples] = useState<Ripple[]>([]);
+
+  // 押した位置を中心に波紋を出す
+  const handlePointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    if (!prefersReducedMotion()) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const rippleSize = Math.max(rect.width, rect.height) * 2;
+      setRipples((rs) => [
+        ...rs,
+        {
+          id: e.timeStamp,
+          x: e.clientX - rect.left - rippleSize / 2,
+          y: e.clientY - rect.top - rippleSize / 2,
+          size: rippleSize,
+        },
+      ]);
+    }
+    onPointerDown?.(e);
+  };
+
   return (
     <button
-      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:ring-offset-2 disabled:cursor-not-allowed ${variants[variant]} ${sizes[size]} ${className}`}
+      className={`btn-press relative overflow-hidden inline-flex items-center justify-center gap-2 rounded-lg font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] focus-visible:ring-offset-2 disabled:cursor-not-allowed ${variants[variant]} ${sizes[size]} ${className}`}
+      onPointerDown={handlePointerDown}
       {...props}
     >
       {children}
+      {ripples.map((r) => (
+        <span
+          key={r.id}
+          className="ripple"
+          style={{ left: r.x, top: r.y, width: r.size, height: r.size }}
+          onAnimationEnd={() => setRipples((rs) => rs.filter((x) => x.id !== r.id))}
+        />
+      ))}
     </button>
   );
 }

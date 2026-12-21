@@ -31,7 +31,7 @@ export function GroupSwitcher({ groups, currentGroup, onSelect, uid, onGroupsCha
       <div className="relative">
         <button
           onClick={() => setOpen((v) => !v)}
-          className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium shadow-md hover:shadow-lg transition-shadow"
+          className="flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium shadow-md hover:shadow-lg btn-press btn-lift"
         >
           <span className="max-w-[140px] truncate">{currentGroup?.name ?? 'グループを選択'}</span>
           <svg className="h-4 w-4 text-gray-500" viewBox="0 0 20 20" fill="currentColor">
@@ -50,7 +50,7 @@ export function GroupSwitcher({ groups, currentGroup, onSelect, uid, onGroupsCha
                     <button
                       key={g.id}
                       onClick={() => { onSelect(g); setOpen(false); }}
-                      className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-gray-50 ${currentGroup?.id === g.id ? 'font-semibold text-blue-600' : 'text-gray-700'}`}
+                      className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-gray-50 active:bg-gray-100 transition-colors ${currentGroup?.id === g.id ? 'font-semibold text-blue-600' : 'text-gray-700'}`}
                     >
                       <span className="flex-1 truncate">{g.name}</span>
                       {currentGroup?.id === g.id && (
@@ -65,7 +65,7 @@ export function GroupSwitcher({ groups, currentGroup, onSelect, uid, onGroupsCha
               )}
               <button
                 onClick={() => { setShowCreate(true); setOpen(false); }}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50"
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50 active:bg-gray-100 transition-colors"
               >
                 <svg className="h-4 w-4 text-blue-500" viewBox="0 0 20 20" fill="currentColor">
                   <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
@@ -74,7 +74,7 @@ export function GroupSwitcher({ groups, currentGroup, onSelect, uid, onGroupsCha
               </button>
               <button
                 onClick={() => { setShowJoin(true); setOpen(false); }}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50"
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50 active:bg-gray-100 transition-colors"
               >
                 <svg className="h-4 w-4 text-green-500" viewBox="0 0 20 20" fill="currentColor">
                   <path d="M8 9a3 3 0 100-6 3 3 0 000 6zM8 11a6 6 0 016 6H2a6 6 0 016-6zM16 7a1 1 0 10-2 0v1h-1a1 1 0 100 2h1v1a1 1 0 102 0v-1h1a1 1 0 100-2h-1V7z" />
