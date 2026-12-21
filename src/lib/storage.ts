@@ -23,8 +23,15 @@ export async function uploadPhoto(
   return data.secure_url as string;
 }
 
+// Cloudinary 以外の URL（外部の追跡用画像など）は表示しない
 export async function getPhotoURL(path: string): Promise<string> {
-  return path;
+  try {
+    const url = new URL(path);
+    if (url.protocol === 'https:' && url.hostname === 'res.cloudinary.com') return path;
+  } catch {
+    // URL として不正
+  }
+  throw new Error('許可されていない画像URLです');
 }
 
 export async function deletePhoto(_path: string): Promise<void> {
