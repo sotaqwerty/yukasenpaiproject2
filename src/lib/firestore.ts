@@ -34,38 +34,56 @@ export async function upsertUser(uid: string, data: Partial<Omit<User, 'uid'>>):
 // ---- Groups ----
 
 export async function createGroup(name: string, uid: string): Promise<Group> {
-  const inviteCode = generateInviteCode();
-  const groupRef = await addDoc(collection(db, 'groups'), {
-    name,
-    inviteCode,
-    memberIds: [uid],
-    createdBy: uid,
-    createdAt: serverTimestamp(),
-  });
+  // 招待コードが既存のものと衝突した場合はルールで拒否されるため，数回まで作り直す
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const inviteCode = generateInviteCode();
+    try {
+      const groupRef = await addDoc(collection(db, 'groups'), {
+        name,
+        inviteCode,
+        memberIds: [uid],
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+      });
 
-  // inviteCodes コレクションに公開エントリを作成
-  await setDoc(doc(db, 'inviteCodes', inviteCode), { groupId: groupRef.id });
+      // inviteCodes コレクションにエントリを作成（コードを知っている人だけが 1 件ずつ読める）
+      await setDoc(doc(db, 'inviteCodes', inviteCode), { groupId: groupRef.id });
 
-  // ユーザーの groupIds に追加
-  await updateDoc(doc(db, 'users', uid), { groupIds: arrayUnion(groupRef.id) });
+      // ユーザーの groupIds に追加
+      await updateDoc(doc(db, 'users', uid), { groupIds: arrayUnion(groupRef.id) });
 
-  const snap = await getDoc(groupRef);
-  return { id: snap.id, ...snap.data() } as Group;
+      const snap = await getDoc(groupRef);
+      return { id: snap.id, ...snap.data() } as Group;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
 }
 
 export async function joinGroupByCode(code: string, uid: string): Promise<Group> {
-  const codeSnap = await getDoc(doc(db, 'inviteCodes', code.toUpperCase()));
+  const normalized = code.trim().toUpperCase();
+  const codeSnap = await getDoc(doc(db, 'inviteCodes', normalized));
   if (!codeSnap.exists()) throw new Error('招待コードが見つかりません');
 
   const { groupId } = codeSnap.data() as { groupId: string };
   const groupRef = doc(db, 'groups', groupId);
-  const groupSnap = await getDoc(groupRef);
-  if (!groupSnap.exists()) throw new Error('グループが存在しません');
 
-  const group = { id: groupSnap.id, ...groupSnap.data() } as Group;
-  if (group.memberIds.includes(uid)) return group;
+  // すでにメンバーなら読めるので，そのまま返す（メンバー以外は読めない）
+  try {
+    const existing = await getDoc(groupRef);
+    if (existing.exists()) return { id: existing.id, ...existing.data() } as Group;
+  } catch {
+    // メンバーでないため読めない：下で参加処理を行う
+  }
 
-  await updateDoc(groupRef, { memberIds: arrayUnion(uid) });
+  // 参加：自分の uid を追加し，招待コードを知っていることを joinCode で示す
+  try {
+    await updateDoc(groupRef, { memberIds: arrayUnion(uid), joinCode: normalized });
+  } catch {
+    throw new Error('グループに参加できませんでした');
+  }
   await updateDoc(doc(db, 'users', uid), { groupIds: arrayUnion(groupId) });
 
   const updated = await getDoc(groupRef);
@@ -76,8 +94,12 @@ export async function getGroups(groupIds: string[]): Promise<Group[]> {
   if (groupIds.length === 0) return [];
   const groups: Group[] = [];
   for (const id of groupIds) {
-    const snap = await getDoc(doc(db, 'groups', id));
-    if (snap.exists()) groups.push({ id: snap.id, ...snap.data() } as Group);
+    try {
+      const snap = await getDoc(doc(db, 'groups', id));
+      if (snap.exists()) groups.push({ id: snap.id, ...snap.data() } as Group);
+    } catch {
+      // 読めないグループ（メンバーでなくなった等）は一覧から除く
+    }
   }
   return groups;
 }
@@ -154,5 +176,12 @@ export async function removePhotoFromPin(
 
 function generateInviteCode(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  // 予測されにくいよう暗号論的乱数を使う（256 は 36 で割り切れないため偏りの出る値は捨てる）
+  const result: string[] = [];
+  const buf = new Uint8Array(1);
+  while (result.length < 6) {
+    crypto.getRandomValues(buf);
+    if (buf[0] < 252) result.push(chars[buf[0] % chars.length]);
+  }
+  return result.join('');
 }
